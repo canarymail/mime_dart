@@ -120,6 +120,67 @@ void main() {
   });
 
   group('multipart tests', () {
+    // RFC 2045 section 6.4: a multipart may only be 7bit, 8bit or binary.
+    // dotmail.com silently dropped mail whose multipart said base64.
+    String topHeaders(MessageBuilder builder) =>
+        builder.buildMimeMessage().renderMessage().split('\r\n\r\n').first;
+
+    test('multipart/mixed picked by the builder has no transfer encoding', () {
+      final builder = MessageBuilder()
+        ..from = [const MailAddress('Sender', 'sender@example.com')]
+        ..to = [const MailAddress('Recipient', 'recipient@example.com')]
+        ..subject = 'Test'
+        ..addTextHtml(
+          '<p>Hello</p>',
+          transferEncoding: TransferEncoding.base64,
+        );
+
+      final message = builder.buildMimeMessage();
+      final rendered = message.renderMessage();
+
+      expect(rendered.split('\r\n\r\n').first, contains('multipart/mixed'));
+      expect(message.getHeaderValue('content-transfer-encoding'), isNull);
+      // The part inside still says how it is encoded.
+      expect(
+        message.parts!.single.getHeaderValue('content-transfer-encoding'),
+        'base64',
+      );
+      expect(
+        MimeMessage.parseFromText(rendered).decodeTextHtmlPart(),
+        contains('<p>Hello</p>'),
+      );
+    });
+
+    test('multipart/mixed with an attachment has no transfer encoding', () {
+      final builder = MessageBuilder()
+        ..subject = 'Test'
+        ..addTextHtml('<p>Hello</p>')
+        ..addBinary(
+          Uint8List.fromList([1, 2, 3]),
+          MediaType.fromText('application/pdf'),
+          filename: 'a.pdf',
+        );
+
+      final headers = topHeaders(builder);
+
+      expect(headers, contains('multipart/mixed'));
+      expect(
+        headers.toLowerCase(),
+        isNot(contains('content-transfer-encoding')),
+      );
+    });
+
+    test('a message that is not multipart keeps its transfer encoding', () {
+      final builder = MessageBuilder()
+        ..subject = 'Test'
+        ..text = 'Hello';
+
+      expect(
+        topHeaders(builder).toLowerCase(),
+        contains('content-transfer-encoding: 7bit'),
+      );
+    });
+
     test('multipart/alternative with 2 text parts', () {
       final builder = MessageBuilder.prepareMultipartAlternativeMessage()
         ..from = [const MailAddress('Personal Name', 'sender@domain.com')]

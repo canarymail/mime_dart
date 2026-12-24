@@ -686,10 +686,17 @@ class PartBuilder {
 
   void _buildPart() {
     final initialContentType = contentType;
+    final children = _children;
+    // With no type set, a part that has attachments or children becomes
+    // multipart/mixed below.
+    final becomesMultipart = initialContentType == null &&
+        (_attachments.isNotEmpty || (children != null && children.isNotEmpty));
     final topMediaType = contentType?.mediaType.top;
-    final addContentTransferEncodingHeader =
+    // A multipart may only be 7bit, 8bit or binary (RFC 2045 section 6.4).
+    // Some receivers silently drop mail whose multipart says base64.
+    final addContentTransferEncodingHeader = !becomesMultipart &&
         topMediaType != MediaToptype.message &&
-            topMediaType != MediaToptype.multipart;
+        topMediaType != MediaToptype.multipart;
     var partTransferEncoding = transferEncoding;
     if (addContentTransferEncodingHeader &&
         partTransferEncoding == TransferEncoding.automatic) {
@@ -703,7 +710,6 @@ class PartBuilder {
           : TransferEncoding.base64;
       transferEncoding = partTransferEncoding;
     }
-    final children = _children;
     if (initialContentType == null) {
       if (_attachments.isNotEmpty) {
         setContentType(
